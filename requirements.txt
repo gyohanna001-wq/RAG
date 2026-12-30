@@ -1,5 +1,7 @@
+--extra-index-url https://pytorch.org
+torch
+transformers<5.0.0
+sentencepiece
 streamlit
 chromadb
-transformers
-torch
 pypdf
