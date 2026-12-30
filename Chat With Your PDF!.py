@@ -133,7 +133,7 @@ if question:
 
     with st.chat_message("assistant"):
         try:
-            with st.spinner("Thinking (first question takes ~30s to load the model)..."):
+            with st.spinner("Thinking..."):
                 text, citations = answer(question, collection)
             reply = text + ("\n\n" + format_citations(citations) if citations else "")
         except Exception as e:
