@@ -1,23 +1,15 @@
 """
-PDF chat with citations: Streamlit + Chroma + Ollama.
-
-Setup:
-    pip install streamlit chromadb ollama pypdf
-    ollama pull llama3.2
-
-Run:
-    streamlit run app.py
+PDF chat with citations: Streamlit + Chroma + Local Transformers (No API key needed).
 """
 
 import chromadb
-import ollama
 import streamlit as st
 from pypdf import PdfReader
+from transformers import pipeline
 
 # ---------- Settings ----------
-DB_PATH = "chroma_db"
-COLLECTION_NAME = "pdf_docs"   # new name, because these chunks carry page numbers
-LLM_MODEL = "llama3.2"         # must match a name shown by: ollama list
+COLLECTION_NAME = "pdf_docs"
+LLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 100
 N_RESULTS = 3
@@ -26,11 +18,20 @@ N_RESULTS = 3
 
 @st.cache_resource
 def get_client():
-    return chromadb.PersistentClient(path=DB_PATH)
+    return chromadb.Client()
+
+
+@st.cache_resource
+def get_llm():
+    # Downloads and caches the small model directly on Streamlit Cloud's CPU
+    return pipeline(
+        "text-generation",
+        model=LLM_MODEL,
+        device=-1,
+    )
 
 
 def get_collection():
-    # Default Chroma embedder is used for storing AND searching.
     return get_client().get_or_create_collection(COLLECTION_NAME)
 
 
@@ -75,17 +76,13 @@ If the answer is not in the context, say "I don't know based on the provided doc
 Context:
 {context}
 
-Question: {question}
+Question: {question}"""
 
-Answer:"""
+    generator = get_llm()
+    messages = [{"role": "user", "content": prompt}]
+    output = generator(messages, max_new_tokens=300, do_sample=False)
+    text = output[0]["generated_text"][-1]["content"].strip()
 
-    response = ollama.chat(
-        model=LLM_MODEL,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    text = response["message"]["content"]
-
-    # Citations come from the stored metadata (not from the LLM), so they are reliable.
     if "i don't know" in text.lower():
         return text, []
     citations = sorted({(m["source"], m["page"]) for m in metas})
@@ -136,11 +133,10 @@ if question:
 
     with st.chat_message("assistant"):
         try:
-            with st.spinner("Thinking..."):
+            with st.spinner("Thinking (first question takes ~30s to load the model)..."):
                 text, citations = answer(question, collection)
             reply = text + ("\n\n" + format_citations(citations) if citations else "")
         except Exception as e:
-            reply = (f"Error: {e}\n\nIs Ollama running, and does the model exist? "
-                     "Check with: ollama list")
+            reply = f"Error: {e}"
         st.markdown(reply)
     st.session_state.messages.append({"role": "assistant", "content": reply})
