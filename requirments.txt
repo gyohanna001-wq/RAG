@@ -1,4 +1,4 @@
 streamlit
 chromadb
-ollama
+google-genai
 pypdf
