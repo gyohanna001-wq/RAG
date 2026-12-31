@@ -1,14 +1,37 @@
+import hashlib
+import math
 import re
 import chromadb
+from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 import streamlit as st
 from pypdf import PdfReader
 
 st.set_page_config(page_title="Chat with your PDFs", page_icon="📄")
 
+# Lightweight pure-Python embedding function (bypasses Chroma's broken ONNX embedder)
+class SimpleHashEmbedder(EmbeddingFunction):
+    def __init__(self, dim: int = 256):
+        self.dim = dim
+
+    def __call__(self, input: Documents) -> Embeddings:
+        embeddings = []
+        for text in input:
+            vec = [0.0] * self.dim
+            words = re.findall(r"[a-z0-9]+", text.lower())
+            for w in words:
+                idx = int(hashlib.md5(w.encode("utf-8")).hexdigest(), 16) % self.dim
+                vec[idx] += 1.0
+            norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+            embeddings.append([v / norm for v in vec])
+        return embeddings
+
 @st.cache_resource
 def get_collection():
     client = chromadb.Client()
-    return client.get_or_create_collection(name="pdf_chat")
+    return client.get_or_create_collection(
+        name="pdf_chat",
+        embedding_function=SimpleHashEmbedder(),
+    )
 
 collection = get_collection()
 
@@ -71,7 +94,6 @@ if prompt := st.chat_input("Ask a question about your PDFs"):
             reply = "Please upload and process a PDF first."
         else:
             with st.spinner("Searching PDF..."):
-                # Check if user asked for specific pages (e.g., "pages 1 - 3")
                 page_match = re.search(r"pages?\s*(\d+)\s*-\s*(\d+)", prompt.lower())
                 if page_match:
                     start_p, end_p = int(page_match.group(1)), int(page_match.group(2))
